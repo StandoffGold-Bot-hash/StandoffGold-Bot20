@@ -12,7 +12,7 @@ const BOT_USERNAME = 'so2_gold_market_bot';
 
 // Вкажи сюди реальну адресу вашого Web Service на Render після створення сервісу
 // Наприклад: 'https://monlis-gold-store.onrender.com'
-const APP_BASE_URL = process.env.RENDER_EXTERNAL_URL || 'https://monlis-gold-store.onrender.com';
+const APP_BASE_URL = process.env.RENDER_EXTERNAL_URL || 'https://standoffgold-bot20.onrender.com';
 const WEBAPP_URL = APP_BASE_URL.endsWith('/') ? APP_BASE_URL : `${APP_BASE_URL}/`;
 
 // Вкажіть посилання на канал у форматі https://t.me/... та ID/username для перевірки підписки
