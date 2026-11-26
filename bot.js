@@ -6,8 +6,8 @@ const TelegramBot = require('node-telegram-bot-api');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-const BOT_TOKEN = process.env.BOT_TOKEN || '';
-const ADMIN_ID = Number(process.env.ADMIN_ID || 0);
+const BOT_TOKEN = process.env.BOT_TOKEN || '9090659541:AAF9tbrallHfG38Q6b6atqf1AvbyfWhepXY';
+const ADMIN_ID = Number(process.env.ADMIN_ID || 5224967757);
 const CHANNEL_URL = process.env.CHANNEL_URL || 'https://t.me/monl1sgold';
 const CHANNEL_USERNAME = process.env.CHANNEL_USERNAME || '@monl1sgold';
 
