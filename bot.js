@@ -1,7 +1,7 @@
 const express = require('express');
-const fs = require('fs');
 const path = require('path');
 const TelegramBot = require('node-telegram-bot-api');
+const { Redis } = require('@upstash/redis');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -21,31 +21,53 @@ const DAILY_BONUS_GOLD = 5;
 const CHANNEL_BONUS_GOLD = 15;
 const REFERRAL_BONUS_GOLD = 15;
 
-const DATA_FILE = path.join(__dirname, 'users.json');
+const REDIS_USERS_KEY = process.env.REDIS_USERS_KEY || 'standoffgold:users';
 
-function loadUsers() {
+const redis =
+  process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN
+    ? new Redis({
+        url: process.env.UPSTASH_REDIS_REST_URL,
+        token: process.env.UPSTASH_REDIS_REST_TOKEN
+      })
+    : Redis.fromEnv();
+
+let usersDb = {};
+let saveQueue = Promise.resolve();
+
+async function loadUsers() {
   try {
-    if (!fs.existsSync(DATA_FILE)) {
-      fs.writeFileSync(DATA_FILE, JSON.stringify({}, null, 2), 'utf8');
-      return {};
+    const data = await redis.get(REDIS_USERS_KEY);
+    if (!data) {
+      await redis.set(REDIS_USERS_KEY, {});
+      usersDb = {};
+      return usersDb;
     }
-    const raw = fs.readFileSync(DATA_FILE, 'utf8');
-    const parsed = JSON.parse(raw || '{}');
-    return parsed && typeof parsed === 'object' ? parsed : {};
+
+    if (typeof data === 'string') {
+      const parsed = JSON.parse(data || '{}');
+      usersDb = parsed && typeof parsed === 'object' ? parsed : {};
+      return usersDb;
+    }
+
+    usersDb = typeof data === 'object' ? data : {};
+    return usersDb;
   } catch (err) {
-    console.error('Load users error:', err.message);
-    return {};
+    console.error('Load users from Redis error:', err?.message || err);
+    usersDb = {};
+    return usersDb;
   }
 }
 
-let usersDb = loadUsers();
-
 function saveUsers() {
-  try {
-    fs.writeFileSync(DATA_FILE, JSON.stringify(usersDb, null, 2), 'utf8');
-  } catch (err) {
-    console.error('Save users error:', err.message);
-  }
+  const snapshot = JSON.parse(JSON.stringify(usersDb));
+  saveQueue = saveQueue
+    .then(async () => {
+      await redis.set(REDIS_USERS_KEY, snapshot);
+    })
+    .catch((err) => {
+      console.error('Save users to Redis error:', err?.message || err);
+    });
+  return saveQueue;
 }
 
 function escapeHtml(value = '') {
@@ -69,7 +91,7 @@ function resolveUserId(body = {}) {
   return /^\d+$/.test(cleaned) ? cleaned : '';
 }
 
-function getOrCreateUser(userId, profile = {}, referrerId = '') {
+async function getOrCreateUser(userId, profile = {}, referrerId = '') {
   const id = String(userId || '').trim();
   if (!/^\d+$/.test(id)) return null;
 
@@ -109,7 +131,7 @@ function getOrCreateUser(userId, profile = {}, referrerId = '') {
     if (!Array.isArray(usersDb[id].referrals)) usersDb[id].referrals = [];
   }
 
-  saveUsers();
+  await saveUsers();
   return usersDb[id];
 }
 
@@ -126,10 +148,10 @@ app.use((req, res, next) => {
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/health', (req, res) => {
-  res.json({ ok: true, url: APP_BASE_URL });
+  res.json({ ok: true, url: APP_BASE_URL, storage: 'upstash-redis' });
 });
 
-app.post('/api/user', (req, res) => {
+app.post('/api/user', async (req, res) => {
   try {
     const body = req.body || {};
     const numericUserId = resolveUserId(body);
@@ -137,7 +159,7 @@ app.post('/api/user', (req, res) => {
       return res.status(400).json({ ok: false, error: 'Не найден ID пользователя' });
     }
 
-    const user = getOrCreateUser(
+    const user = await getOrCreateUser(
       numericUserId,
       {
         username: body.username || body.user?.username,
@@ -213,7 +235,7 @@ app.post('/api/deposit', async (req, res) => {
         : Math.round(numericGold * GOLD_PRICE_UAH * 100) / 100;
 
     const orderId = `DEP-${Math.floor(100000 + Math.random() * 900000)}`;
-    const userRecord = getOrCreateUser(numericUserId, {
+    const userRecord = await getOrCreateUser(numericUserId, {
       username: body.username || body.user?.username,
       firstName: body.firstName || body.first_name || body.user?.first_name
     });
@@ -229,7 +251,7 @@ app.post('/api/deposit', async (req, res) => {
     };
 
     userRecord.orders.unshift(orderItem);
-    saveUsers();
+    await saveUsers();
 
     const safeName = escapeHtml(userRecord.firstName || body.firstName || body.first_name || 'Игрок');
     const cleanUsername = String(userRecord.username || body.username || body.user?.username || '').replace(/^@/, '');
@@ -304,7 +326,7 @@ app.post('/api/withdraw', async (req, res) => {
       });
     }
 
-    const userRecord = getOrCreateUser(numericUserId, {
+    const userRecord = await getOrCreateUser(numericUserId, {
       username: body.username || body.user?.username,
       firstName: body.firstName || body.first_name || body.user?.first_name
     });
@@ -327,7 +349,7 @@ app.post('/api/withdraw', async (req, res) => {
     };
 
     userRecord.orders.unshift(orderItem);
-    saveUsers();
+    await saveUsers();
 
     const safeName = escapeHtml(userRecord.firstName || body.firstName || body.first_name || 'Игрок');
     const cleanUsername = String(userRecord.username || body.username || body.user?.username || '').replace(/^@/, '');
@@ -367,7 +389,7 @@ app.post('/api/withdraw', async (req, res) => {
   }
 });
 
-app.post('/api/bonus/daily', (req, res) => {
+app.post('/api/bonus/daily', async (req, res) => {
   try {
     const body = req.body || {};
     const numericUserId = resolveUserId(body);
@@ -375,7 +397,7 @@ app.post('/api/bonus/daily', (req, res) => {
       return res.status(400).json({ ok: false, error: 'Не найден ID пользователя' });
     }
 
-    const userRecord = getOrCreateUser(numericUserId, {
+    const userRecord = await getOrCreateUser(numericUserId, {
       username: body.username || body.user?.username,
       firstName: body.firstName || body.first_name || body.user?.first_name
     });
@@ -394,7 +416,7 @@ app.post('/api/bonus/daily', (req, res) => {
 
     userRecord.lastDailyBonus = now;
     userRecord.balance = Math.round((Number(userRecord.balance || 0) + DAILY_BONUS_GOLD) * 100) / 100;
-    saveUsers();
+    await saveUsers();
 
     return res.json({
       ok: true,
@@ -415,7 +437,7 @@ app.post('/api/bonus/channel', async (req, res) => {
       return res.status(400).json({ ok: false, error: 'Не найден ID пользователя' });
     }
 
-    const userRecord = getOrCreateUser(numericUserId, {
+    const userRecord = await getOrCreateUser(numericUserId, {
       username: body.username || body.user?.username,
       firstName: body.firstName || body.first_name || body.user?.first_name
     });
@@ -443,7 +465,7 @@ app.post('/api/bonus/channel', async (req, res) => {
 
     userRecord.channelBonusClaimed = true;
     userRecord.balance = Math.round((Number(userRecord.balance || 0) + CHANNEL_BONUS_GOLD) * 100) / 100;
-    saveUsers();
+    await saveUsers();
 
     return res.json({
       ok: true,
@@ -456,7 +478,7 @@ app.post('/api/bonus/channel', async (req, res) => {
   }
 });
 
-app.post('/api/game/result', (req, res) => {
+app.post('/api/game/result', async (req, res) => {
   try {
     const body = req.body || {};
     const numericUserId = resolveUserId(body);
@@ -466,7 +488,7 @@ app.post('/api/game/result', (req, res) => {
       return res.status(400).json({ ok: false, error: 'Не найден ID пользователя' });
     }
 
-    const userRecord = getOrCreateUser(numericUserId, {
+    const userRecord = await getOrCreateUser(numericUserId, {
       username: body.username || body.user?.username,
       firstName: body.firstName || body.first_name || body.user?.first_name
     });
@@ -481,17 +503,13 @@ app.post('/api/game/result', (req, res) => {
     }
 
     userRecord.balance = nextBalance;
-    saveUsers();
+    await saveUsers();
 
     return res.json({ ok: true, balance: userRecord.balance });
   } catch (err) {
     console.error('Game result error:', err?.message || err);
     return res.status(500).json({ ok: false, error: 'Ошибка сохранения результата' });
   }
-});
-
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT} (${APP_BASE_URL})`);
 });
 
 const bot = new TelegramBot(BOT_TOKEN, { polling: true });
@@ -507,7 +525,7 @@ bot.onText(/\/start(?:\s+(.+))?/, async (msg, match) => {
     const startParam = match && match[1] ? String(match[1]).trim() : '';
     const refId = startParam.startsWith('ref_') ? startParam.replace('ref_', '') : startParam;
 
-    getOrCreateUser(
+    await getOrCreateUser(
       from.id,
       {
         username: from.username,
@@ -558,7 +576,7 @@ bot.on('callback_query', async (query) => {
       const goldToAdd = Number(parts[parts.length - 1]);
       const orderId = parts.slice(1, -1).join('_');
 
-      const targetUser = getOrCreateUser(targetUserId);
+      const targetUser = await getOrCreateUser(targetUserId);
       if (targetUser && Number.isFinite(goldToAdd) && goldToAdd > 0) {
         const ord = targetUser.orders.find((o) => o.id === orderId);
         if (ord && ord.status === 'approved') {
@@ -569,7 +587,7 @@ bot.on('callback_query', async (query) => {
 
         targetUser.balance = Math.round((Number(targetUser.balance || 0) + goldToAdd) * 100) / 100;
         targetUser.totalDeposited = Math.round((Number(targetUser.totalDeposited || 0) + goldToAdd) * 100) / 100;
-        saveUsers();
+        await saveUsers();
 
         try {
           await bot.sendMessage(
@@ -600,11 +618,11 @@ bot.on('callback_query', async (query) => {
       const targetUserId = parts[0];
       const orderId = parts.slice(1).join('_');
 
-      const targetUser = getOrCreateUser(targetUserId);
+      const targetUser = await getOrCreateUser(targetUserId);
       if (targetUser) {
         const ord = targetUser.orders.find((o) => o.id === orderId);
         if (ord) ord.status = 'rejected';
-        saveUsers();
+        await saveUsers();
 
         try {
           await bot.sendMessage(
@@ -636,14 +654,14 @@ bot.on('callback_query', async (query) => {
       const goldAmt = Number(parts[parts.length - 1]);
       const orderId = parts.slice(1, -1).join('_');
 
-      const targetUser = getOrCreateUser(targetUserId);
+      const targetUser = await getOrCreateUser(targetUserId);
       if (targetUser) {
         const ord = targetUser.orders.find((o) => o.id === orderId);
         if (ord) ord.status = 'approved';
         if (Number.isFinite(goldAmt) && goldAmt > 0) {
           targetUser.totalWithdrawn = Math.round((Number(targetUser.totalWithdrawn || 0) + goldAmt) * 100) / 100;
         }
-        saveUsers();
+        await saveUsers();
 
         try {
           await bot.sendMessage(
@@ -672,7 +690,7 @@ bot.on('callback_query', async (query) => {
       const goldAmt = Number(parts[parts.length - 1]);
       const orderId = parts.slice(1, -1).join('_');
 
-      const targetUser = getOrCreateUser(targetUserId);
+      const targetUser = await getOrCreateUser(targetUserId);
       if (targetUser) {
         const ord = targetUser.orders.find((o) => o.id === orderId);
         if (ord && ord.status !== 'rejected') {
@@ -680,7 +698,7 @@ bot.on('callback_query', async (query) => {
           if (Number.isFinite(goldAmt) && goldAmt > 0) {
             targetUser.balance = Math.round((Number(targetUser.balance || 0) + goldAmt) * 100) / 100;
           }
-          saveUsers();
+          await saveUsers();
         }
 
         try {
@@ -709,3 +727,10 @@ bot.on('callback_query', async (query) => {
     } catch (_) {}
   }
 });
+
+(async () => {
+  await loadUsers();
+  app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT} (${APP_BASE_URL}) with Upstash Redis`);
+  });
+})();
