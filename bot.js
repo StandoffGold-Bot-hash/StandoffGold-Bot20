@@ -19,6 +19,7 @@ const MIN_DEPOSIT_GOLD = 100;
 const MIN_WITHDRAW_GOLD = 100;
 const DAILY_BONUS_GOLD = 5;
 const CHANNEL_BONUS_GOLD = 15;
+const REFERRAL_BONUS_GOLD = 15;
 
 const DATA_FILE = path.join(__dirname, 'users.json');
 
@@ -55,11 +56,26 @@ function escapeHtml(value = '') {
     .replace(/"/g, '&quot;');
 }
 
-function getOrCreateUser(userId, profile = {}) {
-  const id = String(userId || '').trim();
-  if (!id) return null;
+function resolveUserId(body = {}) {
+  const raw =
+    body.userId ??
+    body.user_id ??
+    body.id ??
+    body.tgId ??
+    body.tg_id ??
+    (body.user && (body.user.id ?? body.user.userId)) ??
+    '';
+  const cleaned = String(raw).trim();
+  return /^\d+$/.test(cleaned) ? cleaned : '';
+}
 
-  if (!usersDb[id]) {
+function getOrCreateUser(userId, profile = {}, referrerId = '') {
+  const id = String(userId || '').trim();
+  if (!/^\d+$/.test(id)) return null;
+
+  const isNew = !usersDb[id];
+
+  if (isNew) {
     usersDb[id] = {
       id,
       username: profile.username || '',
@@ -69,25 +85,36 @@ function getOrCreateUser(userId, profile = {}) {
       totalWithdrawn: 0,
       lastDailyBonus: 0,
       channelBonusClaimed: false,
+      referredBy: '',
+      referrals: [],
       orders: [],
       createdAt: new Date().toISOString()
     };
+
+    const refId = String(referrerId || '').trim();
+    if (/^\d+$/.test(refId) && refId !== id && usersDb[refId]) {
+      usersDb[id].referredBy = refId;
+      usersDb[refId].referrals = Array.isArray(usersDb[refId].referrals) ? usersDb[refId].referrals : [];
+      if (!usersDb[refId].referrals.includes(id)) {
+        usersDb[refId].referrals.push(id);
+        usersDb[refId].balance = Math.round((Number(usersDb[refId].balance || 0) + REFERRAL_BONUS_GOLD) * 100) / 100;
+      }
+    }
   } else {
     if (profile.username) usersDb[id].username = profile.username;
     if (profile.firstName || profile.first_name) {
       usersDb[id].firstName = profile.firstName || profile.first_name;
     }
-    if (!Array.isArray(usersDb[id].orders)) {
-      usersDb[id].orders = [];
-    }
+    if (!Array.isArray(usersDb[id].orders)) usersDb[id].orders = [];
+    if (!Array.isArray(usersDb[id].referrals)) usersDb[id].referrals = [];
   }
 
   saveUsers();
   return usersDb[id];
 }
 
-app.use(express.json({ limit: '15mb' }));
-app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+app.use(express.json({ limit: '25mb' }));
+app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
@@ -104,11 +131,21 @@ app.get('/health', (req, res) => {
 
 app.post('/api/user', (req, res) => {
   try {
-    const { userId, username, firstName } = req.body || {};
-    if (!userId) {
-      return res.status(400).json({ ok: false, error: 'Не указан userId' });
+    const body = req.body || {};
+    const numericUserId = resolveUserId(body);
+    if (!numericUserId) {
+      return res.status(400).json({ ok: false, error: 'Не найден ID пользователя' });
     }
-    const user = getOrCreateUser(userId, { username, firstName });
+
+    const user = getOrCreateUser(
+      numericUserId,
+      {
+        username: body.username || body.user?.username,
+        firstName: body.firstName || body.first_name || body.user?.first_name
+      },
+      body.referrerId || body.startParam || body.start_param || ''
+    );
+
     return res.json({
       ok: true,
       user,
@@ -118,6 +155,7 @@ app.post('/api/user', (req, res) => {
         minWithdrawGold: MIN_WITHDRAW_GOLD,
         dailyBonusGold: DAILY_BONUS_GOLD,
         channelBonusGold: CHANNEL_BONUS_GOLD,
+        referralBonusGold: REFERRAL_BONUS_GOLD,
         channelUrl: CHANNEL_URL
       }
     });
@@ -129,19 +167,22 @@ app.post('/api/user', (req, res) => {
 
 app.post('/api/deposit', async (req, res) => {
   try {
-    const {
-      userId,
-      username,
-      firstName,
-      goldAmount,
-      uahAmount,
-      bank,
-      receiptBase64,
-      receiptName,
-      receiptMime
-    } = req.body || {};
+    const body = req.body || {};
+    const numericUserId = resolveUserId(body);
+    const goldAmount = body.goldAmount ?? body.gold_amount ?? body.amount ?? body.gold;
+    const uahAmount = body.uahAmount ?? body.uah_amount ?? body.uah;
+    const bank = body.bank ?? body.bankName ?? 'Не указан';
+    const receiptBase64 =
+      body.receiptBase64 ??
+      body.receipt_base64 ??
+      body.photoBase64 ??
+      body.photo ??
+      body.receipt ??
+      body.image ??
+      '';
+    const receiptName = body.receiptName ?? body.receipt_name ?? body.fileName ?? 'receipt.jpg';
+    const receiptMime = body.receiptMime ?? body.receipt_mime ?? body.mimeType ?? 'image/jpeg';
 
-    const numericUserId = String(userId || '').trim();
     const numericGold = Number(goldAmount);
 
     if (!numericUserId) {
@@ -166,19 +207,23 @@ app.post('/api/deposit', async (req, res) => {
       return res.status(400).json({ ok: false, error: 'Файл чека пустой или повреждён' });
     }
 
-    const calculatedUah = Number.isFinite(Number(uahAmount)) && Number(uahAmount) > 0
-      ? Number(uahAmount)
-      : Math.round(numericGold * GOLD_PRICE_UAH * 100) / 100;
+    const calculatedUah =
+      Number.isFinite(Number(uahAmount)) && Number(uahAmount) > 0
+        ? Number(uahAmount)
+        : Math.round(numericGold * GOLD_PRICE_UAH * 100) / 100;
 
     const orderId = `DEP-${Math.floor(100000 + Math.random() * 900000)}`;
-    const userRecord = getOrCreateUser(numericUserId, { username, firstName });
+    const userRecord = getOrCreateUser(numericUserId, {
+      username: body.username || body.user?.username,
+      firstName: body.firstName || body.first_name || body.user?.first_name
+    });
 
     const orderItem = {
       id: orderId,
       type: 'deposit',
       gold: numericGold,
       uah: calculatedUah,
-      bank: String(bank || 'Не указан'),
+      bank: String(bank),
       status: 'pending',
       createdAt: new Date().toISOString()
     };
@@ -186,10 +231,10 @@ app.post('/api/deposit', async (req, res) => {
     userRecord.orders.unshift(orderItem);
     saveUsers();
 
-    const safeName = escapeHtml(userRecord.firstName || firstName || 'Игрок');
-    const cleanUsername = String(userRecord.username || username || '').replace(/^@/, '');
+    const safeName = escapeHtml(userRecord.firstName || body.firstName || body.first_name || 'Игрок');
+    const cleanUsername = String(userRecord.username || body.username || body.user?.username || '').replace(/^@/, '');
     const safeUsername = cleanUsername ? `@${escapeHtml(cleanUsername)}` : 'без username';
-    const safeBank = escapeHtml(bank || 'Не указан');
+    const safeBank = escapeHtml(bank);
     const safeOrderId = escapeHtml(orderId);
     const safeUserId = escapeHtml(numericUserId);
 
@@ -218,8 +263,8 @@ app.post('/api/deposit', async (req, res) => {
           }
         },
         {
-          filename: receiptName || 'receipt.jpg',
-          contentType: receiptMime || 'image/jpeg'
+          filename: receiptName,
+          contentType: receiptMime
         }
       );
     }
@@ -241,8 +286,11 @@ app.post('/api/deposit', async (req, res) => {
 
 app.post('/api/withdraw', async (req, res) => {
   try {
-    const { userId, username, firstName, goldAmount, playerId, skinInfo } = req.body || {};
-    const numericUserId = String(userId || '').trim();
+    const body = req.body || {};
+    const numericUserId = resolveUserId(body);
+    const goldAmount = body.goldAmount ?? body.gold_amount ?? body.amount ?? body.gold;
+    const playerId = body.playerId ?? body.player_id ?? body.gameId ?? body.game_id ?? '';
+    const skinInfo = body.skinInfo ?? body.skin_info ?? body.skin ?? body.item ?? '';
     const numericGold = Number(goldAmount);
 
     if (!numericUserId) {
@@ -256,7 +304,11 @@ app.post('/api/withdraw', async (req, res) => {
       });
     }
 
-    const userRecord = getOrCreateUser(numericUserId, { username, firstName });
+    const userRecord = getOrCreateUser(numericUserId, {
+      username: body.username || body.user?.username,
+      firstName: body.firstName || body.first_name || body.user?.first_name
+    });
+
     if (Number(userRecord.balance || 0) < numericGold) {
       return res.status(400).json({ ok: false, error: 'Недостаточно голды на балансе' });
     }
@@ -268,8 +320,8 @@ app.post('/api/withdraw', async (req, res) => {
       id: orderId,
       type: 'withdraw',
       gold: numericGold,
-      playerId: String(playerId || ''),
-      skinInfo: String(skinInfo || ''),
+      playerId: String(playerId),
+      skinInfo: String(skinInfo),
       status: 'pending',
       createdAt: new Date().toISOString()
     };
@@ -277,8 +329,8 @@ app.post('/api/withdraw', async (req, res) => {
     userRecord.orders.unshift(orderItem);
     saveUsers();
 
-    const safeName = escapeHtml(userRecord.firstName || firstName || 'Игрок');
-    const cleanUsername = String(userRecord.username || username || '').replace(/^@/, '');
+    const safeName = escapeHtml(userRecord.firstName || body.firstName || body.first_name || 'Игрок');
+    const cleanUsername = String(userRecord.username || body.username || body.user?.username || '').replace(/^@/, '');
     const safeUsername = cleanUsername ? `@${escapeHtml(cleanUsername)}` : 'без username';
 
     if (ADMIN_ID) {
@@ -317,11 +369,16 @@ app.post('/api/withdraw', async (req, res) => {
 
 app.post('/api/bonus/daily', (req, res) => {
   try {
-    const { userId, username, firstName } = req.body || {};
-    const userRecord = getOrCreateUser(userId, { username, firstName });
-    if (!userRecord) {
-      return res.status(400).json({ ok: false, error: 'Не указан userId' });
+    const body = req.body || {};
+    const numericUserId = resolveUserId(body);
+    if (!numericUserId) {
+      return res.status(400).json({ ok: false, error: 'Не найден ID пользователя' });
     }
+
+    const userRecord = getOrCreateUser(numericUserId, {
+      username: body.username || body.user?.username,
+      firstName: body.firstName || body.first_name || body.user?.first_name
+    });
 
     const now = Date.now();
     const cooldownMs = 24 * 60 * 60 * 1000;
@@ -352,18 +409,23 @@ app.post('/api/bonus/daily', (req, res) => {
 
 app.post('/api/bonus/channel', async (req, res) => {
   try {
-    const { userId, username, firstName } = req.body || {};
-    const userRecord = getOrCreateUser(userId, { username, firstName });
-    if (!userRecord) {
-      return res.status(400).json({ ok: false, error: 'Не указан userId' });
+    const body = req.body || {};
+    const numericUserId = resolveUserId(body);
+    if (!numericUserId) {
+      return res.status(400).json({ ok: false, error: 'Не найден ID пользователя' });
     }
+
+    const userRecord = getOrCreateUser(numericUserId, {
+      username: body.username || body.user?.username,
+      firstName: body.firstName || body.first_name || body.user?.first_name
+    });
 
     if (userRecord.channelBonusClaimed) {
       return res.status(400).json({ ok: false, error: 'Бонус за подписку уже получен' });
     }
 
     try {
-      const member = await bot.getChatMember(CHANNEL_USERNAME, Number(userId));
+      const member = await bot.getChatMember(CHANNEL_USERNAME, Number(numericUserId));
       const allowedStatuses = ['member', 'administrator', 'creator'];
       if (!member || !allowedStatuses.includes(member.status)) {
         return res.status(400).json({
@@ -375,7 +437,7 @@ app.post('/api/bonus/channel', async (req, res) => {
       console.error('Channel check error:', subErr?.message || subErr);
       return res.status(400).json({
         ok: false,
-        error: 'Не удалось проверить подписку. Убедитесь, что бот добавлен в канал администратором'
+        error: 'Не удалось проверить подписку. Проверьте, что бот добавлен в канал администратором'
       });
     }
 
@@ -396,11 +458,20 @@ app.post('/api/bonus/channel', async (req, res) => {
 
 app.post('/api/game/result', (req, res) => {
   try {
-    const { userId, username, firstName, deltaGold } = req.body || {};
-    const userRecord = getOrCreateUser(userId, { username, firstName });
-    const delta = Number(deltaGold);
+    const body = req.body || {};
+    const numericUserId = resolveUserId(body);
+    const delta = Number(body.deltaGold ?? body.delta_gold ?? body.delta ?? 0);
 
-    if (!userRecord || !Number.isFinite(delta)) {
+    if (!numericUserId) {
+      return res.status(400).json({ ok: false, error: 'Не найден ID пользователя' });
+    }
+
+    const userRecord = getOrCreateUser(numericUserId, {
+      username: body.username || body.user?.username,
+      firstName: body.firstName || body.first_name || body.user?.first_name
+    });
+
+    if (!Number.isFinite(delta)) {
       return res.status(400).json({ ok: false, error: 'Некорректные данные игры' });
     }
 
@@ -429,30 +500,40 @@ bot.on('polling_error', (err) => {
   console.error('Polling error:', err?.message || err);
 });
 
-bot.onText(/\/start/, async (msg) => {
+bot.onText(/\/start(?:\s+(.+))?/, async (msg, match) => {
   try {
     const chatId = msg.chat.id;
     const from = msg.from || {};
-    getOrCreateUser(from.id, {
-      username: from.username,
-      firstName: from.first_name
-    });
+    const startParam = match && match[1] ? String(match[1]).trim() : '';
+    const refId = startParam.startsWith('ref_') ? startParam.replace('ref_', '') : startParam;
+
+    getOrCreateUser(
+      from.id,
+      {
+        username: from.username,
+        firstName: from.first_name
+      },
+      refId
+    );
 
     const safeName = escapeHtml(from.first_name || 'Игрок');
+    const welcomeText =
+      `🔥 <b>Monl1sGold.Store — Магазин голды Standoff 2</b>\n\n` +
+      `Привет, <b>${safeName}</b>! 👋\n` +
+      `💎 Курс: <b>100 G = 35 грн</b>\n` +
+      `🎁 Бонус <b>5 G</b> каждые 24 часа, <b>15 G</b> за подписку на канал и <b>+15 G</b> за друга!\n` +
+      `🚀 Игра «Ракетка» внутри приложения\n\n` +
+      `Нажмите кнопку ниже, чтобы открыть приложение ⚡`;
 
-    await bot.sendMessage(
-      chatId,
-      `Привет, <b>${safeName}</b>! 👋\n\nДобро пожаловать в <b>Monl1sGold.Store</b> — открой мини-приложение по кнопке ниже.`,
-      {
-        parse_mode: 'HTML',
-        reply_markup: {
-          inline_keyboard: [
-            [{ text: '🚀 Открыть Monl1sGold.Store', web_app: { url: APP_BASE_URL } }],
-            [{ text: '📢 Наш канал', url: CHANNEL_URL }]
-          ]
-        }
+    await bot.sendMessage(chatId, welcomeText, {
+      parse_mode: 'HTML',
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: '🚀 Открыть Monl1sGold.Store', web_app: { url: APP_BASE_URL } }],
+          [{ text: '📢 Наш канал', url: CHANNEL_URL }]
+        ]
       }
-    );
+    });
   } catch (err) {
     console.error('/start error:', err?.message || err);
   }
