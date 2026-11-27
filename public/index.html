@@ -10,14 +10,12 @@
       --bg: #08090d;
       --card: #12141d;
       --card-2: #181b26;
-      --card-3: #202433;
       --gold: #f59e0b;
       --gold-2: #fbbf24;
       --orange: #f97316;
       --green: #22c55e;
       --red: #ef4444;
       --blue: #38bdf8;
-      --purple: #8b5cf6;
       --text: #f8fafc;
       --muted: #94a3b8;
       --border: rgba(255, 255, 255, 0.08);
@@ -48,7 +46,6 @@
       padding: 10px 12px 106px;
     }
 
-    /* Заставка при вході */
     .splash {
       position: fixed;
       inset: 0;
@@ -131,7 +128,6 @@
       margin: 0 auto;
     }
 
-    /* Верхній профіль-бар */
     .user-pill-header {
       display: flex;
       align-items: center;
@@ -312,7 +308,6 @@
       line-height: 1;
     }
 
-    /* Великі градієнтні банери */
     .hero-banner-card {
       position: relative;
       border-radius: 22px;
@@ -432,7 +427,6 @@
       filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.35));
     }
 
-    /* Шапка підрозділу з кнопкою назад */
     .sub-top-bar {
       display: flex;
       align-items: center;
@@ -463,7 +457,6 @@
       text-transform: uppercase;
     }
 
-    /* Секція Игры */
     .games-header-row {
       display: flex;
       align-items: center;
@@ -500,7 +493,7 @@
       justify-content: space-between;
       text-align: center;
       cursor: pointer;
-      border: 1px solid var(--border-strong);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       overflow: hidden;
       transition: transform 0.14s ease;
     }
@@ -542,7 +535,6 @@
       line-height: 1.05;
     }
 
-    /* РЕАЛІСТИЧНА РАКЕТКА */
     .rocket-space-arena {
       position: relative;
       height: 255px;
@@ -551,7 +543,7 @@
         radial-gradient(circle at 50% 95%, rgba(249, 115, 22, 0.25) 0%, transparent 48%),
         radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.16) 0%, transparent 50%),
         #070910;
-      border: 1px solid var(--border-strong);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       overflow: hidden;
       display: flex;
       flex-direction: column;
@@ -798,7 +790,6 @@
       box-shadow: 0 10px 26px rgba(34, 197, 94, 0.35);
     }
 
-    /* ГРА ОРЁЛ И РЕШКА */
     .coin-stage {
       height: 200px;
       border-radius: 22px;
@@ -870,7 +861,6 @@
       margin-bottom: 12px;
     }
 
-    /* ГРА САПЁР SO2 (MINES) */
     .mines-board {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
@@ -972,7 +962,6 @@
       margin-top: 2px;
     }
 
-    /* Профіль, кабінет поповнення/виводу, завдання та реферали */
     .panel-card {
       background: var(--card);
       border: 1px solid var(--border);
@@ -1219,7 +1208,6 @@
       font-size: 12px;
     }
 
-    /* Нижня плаваюча панель */
     .floating-nav {
       position: fixed;
       left: 10px;
@@ -1228,7 +1216,7 @@
       max-width: 520px;
       margin: 0 auto;
       background: rgba(22, 25, 35, 0.96);
-      border: 1px solid var(--border-strong);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 26px;
       padding: 8px 6px;
       display: grid;
@@ -1298,7 +1286,6 @@
   </style>
 </head>
 <body>
-  <!-- Заставка при вході -->
   <div id="splashScreen" class="splash">
     <div class="splash-badge">SO2</div>
     <div class="splash-title">Monl1sGold.Store</div>
@@ -1309,7 +1296,6 @@
   <div id="toastMsg" class="toast-msg hidden"></div>
 
   <div class="shell">
-    <!-- Верхній профіль-бар -->
     <div class="user-pill-header">
       <div class="user-pill-left" onclick="switchTab('profile')">
         <div class="avatar-ring">
@@ -1340,7 +1326,6 @@
       </div>
     </div>
 
-    <!-- ЕКРАН 1: ГЛАВНАЯ (БЕЗ КУПИТЬ И ВЫВОДА — ОНИ В +) -->
     <section id="tab-home">
       <div class="hero-banner-card banner-games" onclick="switchTab('games')">
         <div class="banner-text-block">
@@ -1369,7 +1354,6 @@
       </div>
     </section>
 
-    <!-- ЕКРАН 2: ХАЛЯВА (ЗАДАНИЯ, РЕФЕРАЛЫ, ЕЖЕДНЕВНАЯ НАГРАДА) -->
     <section id="tab-freebies" class="hidden">
       <div class="hero-banner-card banner-tasks" onclick="switchTab('tasks')">
         <div class="banner-art-emoji">📋</div>
@@ -1396,7 +1380,6 @@
       </div>
     </section>
 
-    <!-- ЕКРАН 2.1: ЗАДАНИЯ (ПЕРЕХОД НА КАНАЛ + КНОПКА ПРОВЕРКИ) -->
     <section id="tab-tasks" class="hidden">
       <div class="sub-top-bar">
         <button type="button" class="icon-square-btn" onclick="switchTab('freebies')">←</button>
@@ -1424,7 +1407,6 @@
       </div>
     </section>
 
-    <!-- ЕКРАН 2.2: РЕФЕРАЛЫ (ОТДЕЛЬНЫЙ ЭКРАН ПО НАЖАТИЮ) -->
     <section id="tab-referrals" class="hidden">
       <div class="sub-top-bar">
         <button type="button" class="icon-square-btn" onclick="switchTab('freebies')">←</button>
@@ -1455,7 +1437,6 @@
       </div>
     </section>
 
-    <!-- ЕКРАН 3: ИГРЫ (РАКЕТКА, ОРЁЛ И РЕШКА, САПЁР + ПЛАШКА СБОКУ) -->
     <section id="tab-games" class="hidden">
       <div class="games-header-row">
         <div class="sub-page-title">Мини-игры</div>
@@ -1482,14 +1463,13 @@
         <div class="game-tile tile-mines" onclick="switchTab('mines')">
           <div>
             <div class="game-tile-name">САПЁР SO2</div>
-            <div class="banner-white-tag">НАХОДИ ЗОЛОТО • ДО X673</div>
+            <div class="banner-white-tag">НАХОДИ ЗОЛОТО • 1.2X — 60X+</div>
           </div>
           <div class="game-tile-emoji">💣</div>
         </div>
       </div>
     </section>
 
-    <!-- ЕКРАН 3.1: РЕАЛИСТИЧНАЯ РАКЕТКА (БЕЗ ФЕЙК-ОНЛАЙНА) -->
     <section id="tab-rocket" class="hidden">
       <div class="sub-top-bar">
         <button type="button" class="icon-square-btn" onclick="switchTab('games')">←</button>
@@ -1544,7 +1524,6 @@
       </button>
     </section>
 
-    <!-- ЕКРАН 3.2: ОРЁЛ И РЕШКА -->
     <section id="tab-coinflip" class="hidden">
       <div class="sub-top-bar">
         <button type="button" class="icon-square-btn" onclick="switchTab('games')">←</button>
@@ -1587,7 +1566,6 @@
       </button>
     </section>
 
-    <!-- ЕКРАН 3.3: САПЁР SO2 (MINES) -->
     <section id="tab-mines" class="hidden">
       <div class="sub-top-bar">
         <button type="button" class="icon-square-btn" onclick="switchTab('games')">←</button>
@@ -1619,7 +1597,6 @@
       </button>
     </section>
 
-    <!-- ЕКРАН 4: КОШЕЛЁК (+ ПОПОЛНИТЬ И ВЫВОД) -->
     <section id="tab-wallet" class="hidden">
       <div class="wallet-switch-tabs">
         <button type="button" id="wTabDeposit" class="wallet-tab-btn active" onclick="openWallet('deposit')">
@@ -1630,7 +1607,6 @@
         </button>
       </div>
 
-      <!-- Блок Пополнения -->
       <div id="walletDepositPane" class="panel-card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
           <h2 style="margin:0;font-size:18px;font-weight:900;">Пополнение баланса</h2>
@@ -1678,7 +1654,6 @@
         </button>
       </div>
 
-      <!-- Блок Вывода -->
       <div id="walletWithdrawPane" class="panel-card hidden">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
           <h2 style="margin:0;font-size:18px;font-weight:900;">Вывод голды</h2>
@@ -1700,7 +1675,6 @@
       </div>
     </section>
 
-    <!-- ЕКРАН 5: ПРОФИЛЬ -->
     <section id="tab-profile" class="hidden">
       <div class="panel-card">
         <div class="profile-hero-box">
@@ -1749,7 +1723,6 @@
     </section>
   </div>
 
-  <!-- Нижня плаваюча навігація -->
   <nav class="floating-nav">
     <button type="button" class="nav-slot" data-tab="freebies" onclick="switchTab('freebies')">
       <span style="font-size:18px;">🎁</span>
@@ -2174,7 +2147,7 @@
       }
     }
 
-    /* 1. РЕАЛИСТИЧНАЯ РАКЕТКА */
+    /* 1. РАКЕТКА (ОРИГИНАЛЬНАЯ СКОРОСТЬ И ИКСЫ) */
     let autoCashOn = false;
     let demoModeOn = false;
     let rocketTimer = null;
@@ -2374,8 +2347,8 @@
       }, 660);
     }
 
-    /* 3. САПЁР SO2 (MINES 4x4) */
-    const MINES_STEPS = [1.46, 2.67, 5.34, 12.0, 32.1, 112, 673];
+    /* 3. САПЁР SO2 (MINES 4x4) — ОБНОВЛЁННЫЕ ИКСЫ */
+    const MINES_STEPS = [1.2, 1.6, 2.1, 3, 4.9, 8, 15, 28, 60, 120, 250, 500];
     let minesActive = false;
     let minesDemo = false;
     let minesStake = 0;
